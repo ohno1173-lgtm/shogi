@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>将棋 - 初段AIと対局</title>
+<style>
+:root{
+  --cs: min(64px, calc((100vh - 190px) / 11), calc((100vw - 56px) / 9.6));
+  --wood:#e6bf78; --line:#6b4a1a; --ink:#2a1b08;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:#2b2118;color:#f3e9d6;font-family:"Hiragino Sans","Yu Gothic","Meiryo",system-ui,sans-serif}
+#app{display:flex;gap:24px;justify-content:center;align-items:flex-start;padding:12px;flex-wrap:wrap}
+#main{display:flex;flex-direction:column;align-items:center}
+.hand{width:calc(var(--cs)*9 + 26px);min-height:calc(var(--cs)*1.05 + 8px);display:flex;align-items:center;gap:6px;padding:4px 8px;margin:4px 0;
+  background:rgba(255,255,255,.07);border-radius:8px;flex-wrap:wrap}
+.hand .lbl{font-size:13px;opacity:.85;margin-right:6px;min-width:5.5em}
+.hand .hp{position:relative;cursor:default}
+.hand .hp.me{cursor:pointer}
+.hand .hp.sel .pc{outline:3px solid #ff7a1a;outline-offset:2px;border-radius:6px}
+.hand .cnt{position:absolute;right:-4px;bottom:-4px;background:#c0392b;color:#fff;border-radius:10px;font-size:12px;font-weight:700;min-width:18px;height:18px;line-height:18px;text-align:center;padding:0 4px;z-index:3}
+#bw{display:grid;grid-template-columns:calc(var(--cs)*9) 22px;grid-template-rows:20px calc(var(--cs)*9)}
+#files{display:grid;grid-template-columns:repeat(9,1fr);text-align:center;font-size:13px;line-height:20px;opacity:.9}
+#ranks{display:grid;grid-template-rows:repeat(9,1fr);font-size:13px;padding-left:6px;align-items:center;opacity:.9}
+#board{display:grid;grid-template-columns:repeat(9,1fr);grid-template-rows:repeat(9,1fr);background:var(--wood);
+  border:2px solid var(--line);box-shadow:0 6px 18px rgba(0,0,0,.5);width:calc(var(--cs)*9);height:calc(var(--cs)*9);
+  background-image:linear-gradient(90deg,rgba(255,255,255,.08),rgba(0,0,0,.06) 50%,rgba(255,255,255,.08))}
+.cell{position:relative;border-right:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:center;cursor:default;user-select:none}
+.cell:nth-child(9n){border-right:none}
+.cell:nth-child(n+73){border-bottom:none}
+.cell.star::after{content:"";position:absolute;right:-4px;bottom:-4px;width:7px;height:7px;border-radius:50%;background:var(--line);z-index:2}
+.cell.last{background:rgba(255,230,60,.40)}
+.cell.sel{background:rgba(255,140,30,.55)}
+.cell.chk{background:radial-gradient(circle,rgba(255,40,40,.75),rgba(255,40,40,0) 75%)}
+.cell.tgt::before{content:"";position:absolute;width:26%;height:26%;border-radius:50%;background:rgba(30,120,60,.65);z-index:4;pointer-events:none}
+.cell.tgt.cap::before{width:86%;height:86%;background:transparent;border:3px solid rgba(210,40,40,.8)}
+.cell.mine{cursor:pointer}
+.cell.tgt{cursor:pointer}
+.pc{position:relative;width:calc(var(--cs)*.86);height:calc(var(--cs)*.92);display:flex;align-items:center;justify-content:center;filter:drop-shadow(1px 2px 1.5px rgba(0,0,0,.45))}
+.pc::before,.pc::after{content:"";position:absolute;clip-path:polygon(50% 0%,86% 14%,96% 100%,4% 100%,14% 14%)}
+.pc::before{inset:0;background:#3a2410}
+.pc::after{inset:2px;background:linear-gradient(160deg,#fbe7b6,#e8c47e)}
+.pc span{position:relative;z-index:1;font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP","MS Mincho",serif;font-weight:700;font-size:calc(var(--cs)*.52);color:#1d1409;line-height:1;margin-top:calc(var(--cs)*.04)}
+.pc.pro span{color:#c1281f}
+.pc.opp{transform:rotate(180deg)}
+#side{width:min(340px,100%);display:flex;flex-direction:column;gap:10px}
+#side h1{margin:0;font-size:22px;letter-spacing:.2em}
+#status{font-size:18px;font-weight:700;min-height:2.4em;padding:8px 10px;background:rgba(255,255,255,.09);border-radius:8px;border-left:5px solid #e0a030}
+#status.over{border-left-color:#d03030;background:rgba(208,48,48,.2)}
+#info{font-size:12px;opacity:.75;min-height:1.4em}
+.ctl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ctl label{font-size:12px;opacity:.85;display:flex;flex-direction:column;gap:3px}
+select,button{font:inherit;font-size:14px;padding:7px 8px;border-radius:6px;border:1px solid #6b5535;background:#3d3022;color:#f3e9d6}
+button{cursor:pointer}
+button:hover:not(:disabled){background:#54422d}
+button:disabled{opacity:.4;cursor:default}
+button.prim{background:#b5651d;border-color:#d88a3a;font-weight:700}
+button.prim:hover:not(:disabled){background:#cc7625}
+#log{height:calc(var(--cs)*4.2);min-height:150px;overflow-y:auto;background:rgba(0,0,0,.25);border-radius:8px;padding:6px 10px;font-size:14px;font-family:"Hiragino Mincho ProN","Yu Mincho",serif;line-height:1.6}
+#log div{display:flex;gap:10px}
+#log div b{width:2.4em;text-align:right;opacity:.55;font-weight:400;font-family:system-ui,sans-serif;font-size:12px}
+#note{font-size:11px;opacity:.55;line-height:1.5}
+#ov{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:50}
+#ov.show{display:flex}
+#dlg{background:#3b2d1d;border:2px solid #b08040;border-radius:12px;padding:20px 26px;text-align:center}
+#dlg p{margin:0 0 14px;font-size:16px}
+#dlg .row{display:flex;gap:18px;justify-content:center}
+#dlg button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 16px;font-size:15px}
+@media (max-width:700px){ #side{order:3} #log{height:130px} }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="main">
+    <div class="hand" id="hand-top"></div>
+    <div id="bw"><div id="files"></div><div></div><div id="board"></div><div id="ranks"></div></div>
+    <div class="hand" id="hand-bot"></div>
+  </div>
+  <aside id="side">
+    <h1>将棋</h1>
+    <div id="status">準備中…</div>
+    <div id="info"></div>
+    <div class="ctl">
+      <label>あなたの手番
+        <select id="selSide"><option value="1">先手（下）</option><option value="-1">後手（上）</option></select>
+      </label>
+      <label>AIの強さ
+        <select id="selLevel"><option value="1">初級</option><option value="2">中級</option><option value="3" selected>初段</option></select>
+      </label>
+      <button id="btnNew" class="prim">新規対局</button>
+      <button id="btnUndo">待った</button>
+      <button id="btnResign" style="grid-column:span 2">投了</button>
+      <button id="btnQuit" style="grid-column:span 2;display:none;background:#8e2b24;border-color:#c0534a;font-weight:700">終了</button>
+    </div>
+    <div id="log"></div>
+    <div id="note">駒をクリックして移動先（緑の●）をクリック。持ち駒は盤外の駒をクリックして打つ場所を選びます。二歩・打ち歩詰め・行き所のない駒は自動的に禁止されます。</div>
+  </aside>
+</div>
+<div id="endscr" style="display:none;position:fixed;inset:0;background:#2b2118;z-index:100;align-items:center;justify-content:center;flex-direction:column;gap:18px;text-align:center">
+  <div style="font-size:28px;letter-spacing:.2em">将棋を終了しました</div>
+  <div style="opacity:.7;font-size:14px">このタブは閉じて構いません。</div>
+  <button id="btnAgain" class="prim">もう一度遊ぶ</button>
+</div>
+<div id="ov"><div id="dlg"><p>成りますか？</p><div class="row" id="dlgBtns"></div></div></div>
+
+<script id="engine-src" type="text/plain">
+var Eng = (function () {
+'use strict';
+/* ===== 駒コード =====
+ 1歩 2香 3桂 4銀 5金 6角 7飛 8王 9と 10杏 11圭 12全 14馬 15龍
+ 盤: 符号付き(先手=+, 後手=-)。index = row*9+col (row0=後手陣の最上段, col0=9筋) */
+var INF = 32000, MATE = 30000, MAXP = 80;
+var DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+var ROW = new Int8Array(81), COL = new Int8Array(81), NB = new Int16Array(81 * 8);
+for (var q0 = 0; q0 < 81; q0++) {
+  ROW[q0] = (q0 / 9) | 0; COL[q0] = q0 % 9;
+  for (var d0 = 0; d0 < 8; d0++) {
+    var rr = ROW[q0] + DIRS[d0][0], cc = COL[q0] + DIRS[d0][1];
+    NB[q0 * 8 + d0] = (rr >= 0 && rr < 9 && cc >= 0 && cc < 9) ? rr * 9 + cc : -1;
+  }
+}
+var STEP = [], SLIDE = [];
+for (var t0 = 0; t0 < 16; t0++) { STEP.push(new Uint8Array(8)); SLIDE.push(new Uint8Array(8)); }
+function setS(t, a) { for (var i = 0; i < a.length; i++) STEP[t][a[i]] = 1; }
+function setL(t, a) { for (var i = 0; i < a.length; i++) SLIDE[t][a[i]] = 1; }
+var GOLD = [0,1,2,3,4,6];
+setS(1,[1]); setL(2,[1]); setS(4,[0,1,2,5,7]); setS(5,GOLD);
+setS(9,GOLD); setS(10,GOLD); setS(11,GOLD); setS(12,GOLD);
+setL(6,[0,2,5,7]); setL(14,[0,2,5,7]); setS(14,[1,3,4,6]);
+setL(7,[1,3,4,6]); setL(15,[1,3,4,6]); setS(15,[0,2,5,7]);
+setS(8,[0,1,2,3,4,5,6,7]);
+
+/* ===== Zobrist ===== */
+var seed = 2463534242;
+function rnd() { seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5; return seed | 0; }
+var Z1 = new Int32Array(32 * 81), Z2 = new Int32Array(32 * 81);
+var ZH1 = new Int32Array(16 * 19), ZH2 = new Int32Array(16 * 19);
+var i0;
+for (i0 = 0; i0 < Z1.length; i0++) { Z1[i0] = rnd(); Z2[i0] = rnd(); }
+for (i0 = 0; i0 < ZH1.length; i0++) { ZH1[i0] = rnd(); ZH2[i0] = rnd(); }
+var T1 = rnd(), T2 = rnd();
+
+/* ===== 状態 ===== */
+var board = new Int8Array(81), hand = new Int8Array(16), turn = 1, ksq = [-1, -1];
+var h1 = 0, h2 = 0, sp = 0;
+var stH1 = new Int32Array(4096), stH2 = new Int32Array(4096);
+var stCap = new Int8Array(4096), stPc = new Int8Array(4096);
+
+function computeHash() {
+  var a = 0, b = 0, i;
+  for (i = 0; i < 81; i++) if (board[i]) { a ^= Z1[(board[i] + 16) * 81 + i]; b ^= Z2[(board[i] + 16) * 81 + i]; }
+  for (i = 0; i < 16; i++) { a ^= ZH1[i * 19 + hand[i]]; b ^= ZH2[i * 19 + hand[i]]; }
+  if (turn === -1) { a ^= T1; b ^= T2; }
+  h1 = a; h2 = b;
+}
+function setPosition(b, hd, t) {
+  var i;
+  for (i = 0; i < 81; i++) { board[i] = b[i]; if (b[i] === 8) ksq[0] = i; else if (b[i] === -8) ksq[1] = i; }
+  for (i = 0; i < 16; i++) hand[i] = hd[i];
+  turn = t; sp = 0; computeHash();
+}
+function key() { return h1 + ',' + h2; }
+
+function make(m) {
+  var from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 1, dt = (m >> 15) & 15;
+  var s = turn, si = s === 1 ? 0 : 1, hi, cnt, np;
+  stH1[sp] = h1; stH2[sp] = h2;
+  if (from === 81) {
+    hi = si * 8 + dt; cnt = hand[hi];
+    h1 ^= ZH1[hi * 19 + cnt] ^ ZH1[hi * 19 + cnt - 1];
+    h2 ^= ZH2[hi * 19 + cnt] ^ ZH2[hi * 19 + cnt - 1];
+    hand[hi] = cnt - 1;
+    np = s * dt; board[to] = np;
+    h1 ^= Z1[(np + 16) * 81 + to]; h2 ^= Z2[(np + 16) * 81 + to];
+    stCap[sp] = 0; stPc[sp] = 0;
+  } else {
+    var pc = board[from], cap = board[to];
+    stCap[sp] = cap; stPc[sp] = pc;
+    h1 ^= Z1[(pc + 16) * 81 + from]; h2 ^= Z2[(pc + 16) * 81 + from];
+    board[from] = 0;
+    if (cap) {
+      h1 ^= Z1[(cap + 16) * 81 + to]; h2 ^= Z2[(cap + 16) * 81 + to];
+      var ct = cap > 0 ? cap : -cap; if (ct > 8) ct -= 8;
+      hi = si * 8 + ct; cnt = hand[hi];
+      h1 ^= ZH1[hi * 19 + cnt] ^ ZH1[hi * 19 + cnt + 1];
+      h2 ^= ZH2[hi * 19 + cnt] ^ ZH2[hi * 19 + cnt + 1];
+      hand[hi] = cnt + 1;
+    }
+    np = promo ? pc + s * 8 : pc;
+    board[to] = np;
+    h1 ^= Z1[(np + 16) * 81 + to]; h2 ^= Z2[(np + 16) * 81 + to];
+    if (pc * s === 8) ksq[si] = to;
+  }
+  sp++; turn = -s; h1 ^= T1; h2 ^= T2;
+}
+function unmake(m) {
+  var from = m & 127, to = (m >> 7) & 127, dt = (m >> 15) & 15;
+  sp--; var s = -turn, si = s === 1 ? 0 : 1;
+  turn = s; h1 = stH1[sp]; h2 = stH2[sp];
+  if (from === 81) {
+    board[to] = 0; hand[si * 8 + dt]++;
+  } else {
+    var pc = stPc[sp], cap = stCap[sp];
+    board[from] = pc; board[to] = cap;
+    if (cap) { var ct = cap > 0 ? cap : -cap; if (ct > 8) ct -= 8; hand[si * 8 + ct]--; }
+    if (pc * s === 8) ksq[si] = from;
+  }
+}
+
+/* sq が by 側の駒に利かれているか */
+function attacked(sq, by) {
+  var r = ROW[sq], c = COL[sq], kr = r + (by === 1 ? 2 : -2), i, n, p, t, dist, oi;
+  if (kr >= 0 && kr < 9) {
+    if (c > 0 && board[kr * 9 + c - 1] === by * 3) return true;
+    if (c < 8 && board[kr * 9 + c + 1] === by * 3) return true;
+  }
+  for (i = 0; i < 8; i++) {
+    oi = by === 1 ? 7 - i : i;
+    n = NB[sq * 8 + i]; dist = 1;
+    while (n >= 0) {
+      p = board[n];
+      if (p !== 0) {
+        if (p * by > 0) {
+          t = p > 0 ? p : -p;
+          if (SLIDE[t][oi] || (dist === 1 && STEP[t][oi])) return true;
+        }
+        break;
+      }
+      n = NB[n * 8 + i]; dist++;
+    }
+  }
+  return false;
+}
+function inCheck() { return attacked(ksq[turn === 1 ? 0 : 1], -turn); }
+
+/* ===== 指し手生成 (擬似合法) ===== */
+var gbuf, gn, gall;
+function addMove(from, to, t, s) {
+  if (t <= 7 && t !== 5) {
+    var fr = ROW[from], tr = ROW[to];
+    var inz = s === 1 ? (fr <= 2 || tr <= 2) : (fr >= 6 || tr >= 6);
+    if (inz) {
+      var forced = false;
+      if (t === 1 || t === 2) forced = s === 1 ? tr === 0 : tr === 8;
+      else if (t === 3) forced = s === 1 ? tr <= 1 : tr >= 7;
+      gbuf[gn++] = from | (to << 7) | (1 << 14);
+      if (!forced && (gall || !(t === 1 || t === 6 || t === 7))) gbuf[gn++] = from | (to << 7);
+      return;
+    }
+  }
+  gbuf[gn++] = from | (to << 7);
+}
+function gen(buf, capsOnly, all) {
+  gbuf = buf; gn = 0; gall = all;
+  var s = turn, si = s === 1 ? 0 : 1, sq, p, t, i, to, q, oi, st, sl;
+  for (sq = 0; sq < 81; sq++) {
+    p = board[sq]; if (p * s <= 0) continue;
+    t = p > 0 ? p : -p;
+    if (t === 3) {
+      var tr = ROW[sq] - 2 * s; if (tr < 0 || tr > 8) continue;
+      var c = COL[sq];
+      if (c > 0) { to = tr * 9 + c - 1; q = board[to]; if (q * s <= 0 && (!capsOnly || q !== 0)) addMove(sq, to, 3, s); }
+      if (c < 8) { to = tr * 9 + c + 1; q = board[to]; if (q * s <= 0 && (!capsOnly || q !== 0)) addMove(sq, to, 3, s); }
+      continue;
+    }
+    st = STEP[t]; sl = SLIDE[t];
+    for (i = 0; i < 8; i++) {
+      oi = s === 1 ? i : 7 - i;
+      if (st[oi]) {
+        to = NB[sq * 8 + i];
+        if (to >= 0) { q = board[to]; if (q * s <= 0 && (!capsOnly || q !== 0)) addMove(sq, to, t, s); }
+      }
+      if (sl[oi]) {
+        to = NB[sq * 8 + i];
+        while (to >= 0) {
+          q = board[to];
+          if (q === 0) { if (!capsOnly) addMove(sq, to, t, s); }
+          else { if (q * s < 0) addMove(sq, to, t, s); break; }
+          to = NB[to * 8 + i];
+        }
+      }
+    }
+  }
+  if (!capsOnly) {
+    var hb = si * 8, pcol = 0, r;
+    for (sq = 0; sq < 81; sq++) if (board[sq] === s) pcol |= 1 << COL[sq];
+    for (t = 7; t >= 1; t--) {
+      if (!hand[hb + t]) continue;
+      for (sq = 0; sq < 81; sq++) {
+        if (board[sq]) continue;
+        r = ROW[sq];
+        if (t === 1) { if (r === (s === 1 ? 0 : 8)) continue; if (pcol & (1 << COL[sq])) continue; }
+        else if (t === 2) { if (r === (s === 1 ? 0 : 8)) continue; }
+        else if (t === 3) { if (s === 1 ? r <= 1 : r >= 7) continue; }
+        gbuf[gn++] = 81 | (sq << 7) | (t << 15);
+      }
+    }
+  }
+  return gn;
+}
+
+var TMPBUF = new Int32Array(700), ROOTBUF = new Int32Array(700);
+function hasLegalMove() {
+  var s = turn, si = s === 1 ? 0 : 1;
+  var n = gen(TMPBUF, false, false);
+  for (var i = 0; i < n; i++) {
+    var m = TMPBUF[i]; make(m);
+    var ok = !attacked(ksq[si], -s);
+    unmake(m);
+    if (ok) return true;
+  }
+  return false;
+}
+/* 合法手なら指して true。自玉が取られる手・打ち歩詰めは指さず false */
+function tryMake(m) {
+  var s = turn, si = s === 1 ? 0 : 1;
+  make(m);
+  if (attacked(ksq[si], -s)) { unmake(m); return false; }
+  if ((m & 127) === 81 && ((m >> 15) & 15) === 1) {
+    if (attacked(ksq[1 - si], s) && !hasLegalMove()) { unmake(m); return false; }
+  }
+  return true;
+}
+function legalMoves(all) {
+  var n = gen(ROOTBUF, false, !!all), out = [];
+  for (var i = 0; i < n; i++) { var m = ROOTBUF[i]; if (tryMake(m)) { unmake(m); out.push(m); } }
+  return out;
+}
+
+/* ===== 評価 ===== */
+var VAL = [0, 100, 430, 450, 640, 690, 890, 1040, 0, 420, 630, 640, 670, 0, 1150, 1300];
+var HVAL = [0, 115, 480, 510, 720, 780, 1000, 1150];
+function evaluate() {
+  var sc = 0, sK = ksq[0], gK = ksq[1];
+  var sKr = ROW[sK], sKc = COL[sK], gKr = ROW[gK], gKc = COL[gK];
+  var i, p, t, v, r, c, dk, de;
+  for (i = 0; i < 81; i++) {
+    p = board[i]; if (p === 0) continue;
+    r = ROW[i]; c = COL[i];
+    if (p > 0) {
+      t = p; v = VAL[t];
+      if (t === 1) v += (6 - r) * 3;
+      dk = Math.max(Math.abs(r - sKr), Math.abs(c - sKc));
+      de = Math.max(Math.abs(r - gKr), Math.abs(c - gKc));
+      if (t === 4 || t === 5 || (t >= 9 && t <= 12)) { if (dk <= 1) v += 28; else if (dk === 2) v += 14; }
+      if (t !== 8 && t !== 1 && de <= 2) v += (t === 6 || t === 7 || t === 14 || t === 15) ? 22 : 12;
+      sc += v;
+    } else {
+      t = -p; v = VAL[t];
+      if (t === 1) v += (r - 2) * 3;
+      dk = Math.max(Math.abs(r - gKr), Math.abs(c - gKc));
+      de = Math.max(Math.abs(r - sKr), Math.abs(c - sKc));
+      if (t === 4 || t === 5 || (t >= 9 && t <= 12)) { if (dk <= 1) v += 28; else if (dk === 2) v += 14; }
+      if (t !== 8 && t !== 1 && de <= 2) v += (t === 6 || t === 7 || t === 14 || t === 15) ? 22 : 12;
+      sc -= v;
+    }
+  }
+  for (t = 1; t <= 7; t++) sc += HVAL[t] * (hand[t] - hand[8 + t]);
+  var sRow = sKr, gRow = 8 - gKr;
+  sc += (sRow === 8 ? 0 : sRow === 7 ? -5 : sRow === 6 ? -30 : -80) + ((Math.abs(sKc - 4) >= 2 && sRow >= 7) ? 12 : 0);
+  sc -= (gRow === 8 ? 0 : gRow === 7 ? -5 : gRow === 6 ? -30 : -80) + ((Math.abs(gKc - 4) >= 2 && gRow >= 7) ? 12 : 0);
+  return (turn === 1 ? sc : -sc) + 10;
+}
+
+/* ===== 探索 ===== */
+var TTN = 1 << 20;
+var TT_K = new Int32Array(TTN), TT_S = new Int32Array(TTN), TT_M = new Int32Array(TTN);
+var TT_D = new Int8Array(TTN), TT_F = new Int8Array(TTN);
+var MV = [], SC = [], KIL1 = new Int32Array(MAXP), KIL2 = new Int32Array(MAXP);
+for (var pi = 0; pi < MAXP + 4; pi++) { MV.push(new Int32Array(700)); SC.push(new Int32Array(700)); }
+var HIST = new Int32Array(2 * 16 * 81);
+var nodes = 0, stopped = false, canStop = false, startT = 0, limit = 0;
+
+function scoreMoves(buf, sc, n, ply, ttm) {
+  var si = turn === 1 ? 0 : 1;
+  for (var i = 0; i < n; i++) {
+    var m = buf[i];
+    if (m === ttm) { sc[i] = 10000000; continue; }
+    var from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 1, dt = (m >> 15) & 15;
+    var cap = board[to], s = 0, ty;
+    if (from === 81) ty = dt; else ty = Math.abs(board[from]);
+    if (cap) { var ct = cap > 0 ? cap : -cap; s = 100000 + VAL[ct] * 10 - (VAL[ty] >> 3); }
+    else if (m === KIL1[ply]) s = 90000;
+    else if (m === KIL2[ply]) s = 89000;
+    else s = HIST[(si * 16 + ty) * 81 + to];
+    if (promo) s += 3000;
+    sc[i] = s;
+  }
+}
+
+function qsearch(alpha, beta, ply, qd) {
+  if ((++nodes & 2047) === 0 && canStop && Date.now() - startT > limit) stopped = true;
+  if (stopped) return 0;
+  var st = evaluate();
+  if (st >= beta) return st;
+  if (st > alpha) alpha = st;
+  if (qd >= 6 || ply >= MAXP - 2) return st;
+  var buf = MV[ply], sc = SC[ply];
+  var n = gen(buf, true, false);
+  scoreMoves(buf, sc, n, ply, 0);
+  for (var i = 0; i < n; i++) {
+    var bi = i, bs = sc[i], j;
+    for (j = i + 1; j < n; j++) if (sc[j] > bs) { bs = sc[j]; bi = j; }
+    var tm = buf[i]; buf[i] = buf[bi]; buf[bi] = tm; sc[bi] = sc[i]; sc[i] = bs;
+    var m = buf[i];
+    var cp = board[(m >> 7) & 127]; var ca = cp > 0 ? cp : -cp;
+    if (st + VAL[ca] + 250 < alpha) continue;
+    if (!tryMake(m)) continue;
+    var v = -qsearch(-beta, -alpha, ply + 1, qd + 1);
+    unmake(m);
+    if (stopped) return 0;
+    if (v > st) { st = v; if (v > alpha) { alpha = v; if (alpha >= beta) break; } }
+  }
+  return st;
+}
+
+function negamax(depth, alpha, beta, ply) {
+  if ((++nodes & 2047) === 0 && canStop && Date.now() - startT > limit) stopped = true;
+  if (stopped) return 0;
+  var si = turn === 1 ? 0 : 1;
+  var chk = attacked(ksq[si], -turn);
+  if (chk && ply < MAXP - 12) depth++;
+  if (depth <= 0) return qsearch(alpha, beta, ply, 0);
+  if (ply >= MAXP - 2) return evaluate();
+  var alpha0 = alpha;
+  var idx = (h1 >>> 0) & (TTN - 1), ttm = 0;
+  if (TT_F[idx] !== 0 && TT_K[idx] === h2) {
+    ttm = TT_M[idx];
+    if (TT_D[idx] >= depth && ply > 0) {
+      var ts = TT_S[idx], f = TT_F[idx];
+      if (ts > MATE - 200) ts -= ply; else if (ts < -MATE + 200) ts += ply;
+      if (f === 1) return ts;
+      if (f === 2 && ts > alpha) alpha = ts;
+      else if (f === 3 && ts < beta) beta = ts;
+      if (alpha >= beta) return ts;
+    }
+  }
+  var buf = MV[ply], sc = SC[ply];
+  var n = gen(buf, false, false);
+  scoreMoves(buf, sc, n, ply, ttm);
+  var legal = 0, bestM = 0, best = -INF, i, j;
+  for (i = 0; i < n; i++) {
+    var bi = i, bs = sc[i];
+    for (j = i + 1; j < n; j++) if (sc[j] > bs) { bs = sc[j]; bi = j; }
+    var tm = buf[i]; buf[i] = buf[bi]; buf[bi] = tm; sc[bi] = sc[i]; sc[i] = bs;
+    var m = buf[i];
+    var to = (m >> 7) & 127, isCap = board[to] !== 0, promo = (m >> 14) & 1;
+    var ty = (m & 127) === 81 ? ((m >> 15) & 15) : Math.abs(board[m & 127]);
+    if (!tryMake(m)) continue;
+    legal++;
+    var v;
+    if (legal === 1) v = -negamax(depth - 1, -beta, -alpha, ply + 1);
+    else {
+      var red = (legal > 4 && depth >= 3 && !isCap && !chk && !promo) ? 1 : 0;
+      v = -negamax(depth - 1 - red, -alpha - 1, -alpha, ply + 1);
+      if (v > alpha && !stopped) v = -negamax(depth - 1, -beta, -alpha, ply + 1);
+    }
+    unmake(m);
+    if (stopped) return 0;
+    if (v > best) {
+      best = v; bestM = m;
+      if (v > alpha) {
+        alpha = v;
+        if (alpha >= beta) {
+          if (!isCap) {
+            if (KIL1[ply] !== m) { KIL2[ply] = KIL1[ply]; KIL1[ply] = m; }
+            var hi = (si * 16 + ty) * 81 + to;
+            HIST[hi] = Math.min(HIST[hi] + depth * depth, 80000);
+          }
+          break;
+        }
+      }
+    }
+  }
+  if (legal === 0) return -MATE + ply;
+  var flag = best <= alpha0 ? 3 : (best >= beta ? 2 : 1);
+  var ss = best;
+  if (ss > MATE - 200) ss += ply; else if (ss < -MATE + 200) ss -= ply;
+  TT_K[idx] = h2; TT_S[idx] = ss; TT_M[idx] = bestM; TT_D[idx] = depth > 100 ? 100 : depth; TT_F[idx] = flag;
+  return best;
+}
+
+var CFG = {
+  1: { maxDepth: 2, time: 400, noise: 160 },
+  2: { maxDepth: 5, time: 1500, noise: 0 },
+  3: { maxDepth: 14, time: 4000, noise: 0 }
+};
+
+function think(req) {
+  setPosition(req.board, req.hands, req.turn);
+  var cfg = CFG[req.level] || CFG[3];
+  var rep = req.rep || {};
+  var moves = legalMoves(false), i, j;
+  if (moves.length === 0) return { none: true };
+  if (moves.length === 1) return { move: moves[0], score: 0, depth: 0, nodes: 0 };
+  for (i = moves.length - 1; i > 0; i--) { j = (Math.random() * (i + 1)) | 0; var t = moves[i]; moves[i] = moves[j]; moves[j] = t; }
+  HIST.fill(0); KIL1.fill(0); KIL2.fill(0);
+  nodes = 0; stopped = false; startT = Date.now(); limit = cfg.time;
+  var best = moves[0], bestScore = 0, doneDepth = 0, scores = new Array(moves.length);
+  var exactMode = cfg.noise > 0;
+  for (var depth = 1; depth <= cfg.maxDepth; depth++) {
+    canStop = depth > 1;
+    var alpha = -INF, beta = INF, iterBest = 0, iterScore = -INF, completed = true;
+    var sc2 = new Array(moves.length);
+    for (i = 0; i < moves.length; i++) {
+      var m = moves[i];
+      make(m);
+      var penal = (rep[key()] || 0) >= 2 ? 300 : 0;
+      var v;
+      if (exactMode) v = -negamax(depth - 1, -INF, INF, 1);
+      else if (i === 0) v = -negamax(depth - 1, -beta, -alpha, 1);
+      else {
+        v = -negamax(depth - 1, -alpha - 1, -alpha, 1);
+        if (v > alpha && v < beta && !stopped) v = -negamax(depth - 1, -beta, -alpha, 1);
+      }
+      unmake(m);
+      if (stopped) { completed = false; break; }
+      v -= penal;
+      sc2[i] = v;
+      if (v > iterScore) { iterScore = v; iterBest = m; if (v > alpha) alpha = v; }
+    }
+    if (!completed) break;
+    best = iterBest; bestScore = iterScore; doneDepth = depth; scores = sc2;
+    // 最善手を先頭へ
+    var bi = moves.indexOf(iterBest);
+    if (bi > 0) { moves.splice(bi, 1); moves.unshift(iterBest); sc2.splice(bi, 1); sc2.unshift(iterScore); scores = sc2; }
+    if (bestScore > MATE - 100 || bestScore < -MATE + 100) break;
+    if (Date.now() - startT > limit * 0.6) break;
+  }
+  if (exactMode && scores.length === moves.length) {
+    var bv = -INF;
+    for (i = 0; i < moves.length; i++) {
+      if (scores[i] === undefined) continue;
+      var nv = scores[i] + Math.random() * cfg.noise;
+      if (nv > bv) { bv = nv; best = moves[i]; }
+    }
+  }
+  return { move: best, score: bestScore, depth: doneDepth, nodes: nodes };
+}
+
+function perft(d) {
+  if (d === 0) return 1;
+  var buf = new Int32Array(700), n = gen(buf, false, true), cnt = 0;
+  for (var i = 0; i < n; i++) { var m = buf[i]; if (tryMake(m)) { cnt += perft(d - 1); unmake(m); } }
+  return cnt;
+}
+
+return {
+  board: board, hand: hand,
+  setPosition: setPosition, key: key, turn: function () { return turn; },
+  legalMoves: legalMoves, make: make, unmake: unmake, inCheck: inCheck,
+  kingSq: function (side) { return ksq[side === 1 ? 0 : 1]; },
+  think: think, perft: perft, evaluate: evaluate,
+  _hash: function () { var a = h1, b = h2; computeHash(); var ok = a === h1 && b === h2; h1 = a; h2 = b; return ok; }
+};
+})();
+
+</script>
+<script>
+(function () {
+'use strict';
+var SRC = document.getElementById('engine-src').textContent;
+function loadEngine() { return (new Function(SRC + '\n;return Eng;'))(); }
+var Eng = loadEngine();
+var EngAI = null;
+
+var NAMES = ['', '歩', '香', '桂', '銀', '金', '角', '飛', '王', 'と', '杏', '圭', '全', '', '馬', '龍'];
+var FW = '０１２３４５６７８９', KR = '〇一二三四五六七八九';
+var HAND_ORDER = [7, 6, 5, 4, 3, 2, 1];
+var $ = function (id) { return document.getElementById(id); };
+
+var S = { human: 1, level: 3, over: false, thinking: false, sel: null, targets: {}, last: null,
+          log: [], keys: [], chk: [], legal: [], reqId: 0, worker: null, workerOK: true, result: '', info: '' };
+
+function initialBoard() {
+  var b = [], i, back = [2, 3, 4, 5, 8, 5, 4, 3, 2];
+  for (i = 0; i < 81; i++) b.push(0);
+  for (var c = 0; c < 9; c++) { b[c] = -back[c]; b[72 + c] = back[c]; b[18 + c] = -1; b[54 + c] = 1; }
+  b[10] = -7; b[16] = -6; b[64] = 6; b[70] = 7;
+  return b;
+}
+
+/* ---------- 盤面DOM構築 ---------- */
+var boardEl = $('board'), cells = [];
+for (var i = 0; i < 81; i++) {
+  var cell = document.createElement('div');
+  cell.className = 'cell';
+  boardEl.appendChild(cell); cells.push(cell);
+}
+
+function pieceHTML(p, opp) {
+  var t = p > 0 ? p : -p;
+  return '<div class="pc' + (t > 8 ? ' pro' : '') + (opp ? ' opp' : '') + '"><span>' + (p > 0 && t === 8 ? '王' : (t === 8 ? '玉' : NAMES[t])) + '</span></div>';
+}
+
+function render() {
+  var human = S.human, b = Eng.board, turn = Eng.turn();
+  var kingChk = (!S.over || true) && Eng.inCheck() ? Eng.kingSq(turn) : -1;
+  for (var dr = 0; dr < 9; dr++) for (var dc = 0; dc < 9; dc++) {
+    var r = human === 1 ? dr : 8 - dr, c = human === 1 ? dc : 8 - dc, sq = r * 9 + c;
+    var cell = cells[dr * 9 + dc], p = b[sq];
+    var cls = 'cell';
+    if ((dr === 2 || dr === 5) && (dc === 2 || dc === 5)) cls += ' star';
+    if (S.last && (S.last.from === sq || S.last.to === sq)) cls += ' last';
+    if (S.sel && S.sel.kind === 'b' && S.sel.sq === sq) cls += ' sel';
+    if (sq === kingChk) cls += ' chk';
+    if (S.targets[sq]) cls += ' tgt' + (p ? ' cap' : '');
+    if (p * human > 0 && canAct()) cls += ' mine';
+    cell.className = cls; cell.dataset.sq = sq;
+    cell.innerHTML = p ? pieceHTML(p, (p > 0 ? 1 : -1) !== human) : '';
+  }
+  var f = '', rk = '';
+  for (var k = 0; k < 9; k++) {
+    f += '<div>' + (human === 1 ? 9 - k : k + 1) + '</div>';
+    rk += '<div>' + KR[human === 1 ? k + 1 : 9 - k] + '</div>';
+  }
+  $('files').innerHTML = f; $('ranks').innerHTML = rk;
+  renderHand($('hand-top'), -human);
+  renderHand($('hand-bot'), human);
+  renderLog();
+  renderStatus();
+  $('btnUndo').disabled = S.thinking || S.log.length === 0;
+  $('btnResign').disabled = S.over;
+  $('btnQuit').style.display = S.resigned ? '' : 'none';
+}
+
+function renderHand(el, side) {
+  var mine = side === S.human, html = '';
+  var name = (side === 1 ? '先手' : '後手') + (mine ? '（あなた）' : '（AI）');
+  html += '<span class="lbl">' + (side === 1 ? '▲' : '△') + name + '</span>';
+  var any = false;
+  for (var k = 0; k < HAND_ORDER.length; k++) {
+    var t = HAND_ORDER[k], n = Eng.hand[(side === 1 ? 0 : 8) + t];
+    if (!n) continue; any = true;
+    var sel = mine && S.sel && S.sel.kind === 'd' && S.sel.t === t;
+    html += '<span class="hp' + (mine ? ' me' : '') + (sel ? ' sel' : '') + '" data-t="' + t + '">' + pieceHTML(side * t, !mine) + (n > 1 ? '<span class="cnt">' + n + '</span>' : '') + '</span>';
+  }
+  if (!any) html += '<span style="opacity:.4;font-size:12px">持ち駒なし</span>';
+  el.innerHTML = html;
+}
+
+function renderLog() {
+  var h = '';
+  for (var i = 0; i < S.log.length; i++) h += '<div><b>' + (i + 1) + '</b><span>' + S.log[i].text + '</span></div>';
+  var el = $('log'); el.innerHTML = h; el.scrollTop = el.scrollHeight;
+}
+
+function renderStatus() {
+  var st = $('status'), txt;
+  st.className = S.over ? 'over' : '';
+  if (S.over) txt = S.result;
+  else if (S.thinking) txt = 'AIが考え中です…';
+  else txt = 'あなたの番です' + (Eng.inCheck() ? '（王手されています！）' : '');
+  if (!S.over && !S.thinking && Eng.turn() !== S.human) txt = 'AIの番です';
+  st.textContent = txt;
+  $('info').textContent = S.info;
+}
+
+function canAct() { return !S.over && !S.thinking && Eng.turn() === S.human; }
+
+/* ---------- 入力 ---------- */
+function computeTargets() {
+  var t = {}, sel = S.sel;
+  if (!sel) { S.targets = t; return; }
+  for (var i = 0; i < S.legal.length; i++) {
+    var m = S.legal[i], from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 1, dt = (m >> 15) & 15;
+    var ok = sel.kind === 'b' ? from === sel.sq : (from === 81 && dt === sel.t);
+    if (!ok) continue;
+    if (!t[to]) t[to] = {};
+    if (promo) t[to].pm = m; else t[to].nm = m;
+  }
+  S.targets = t;
+}
+
+$('board').addEventListener('click', function (e) {
+  if (!canAct()) return;
+  var cell = e.target.closest('.cell'); if (!cell) return;
+  var sq = +cell.dataset.sq, p = Eng.board[sq];
+  if (S.sel && S.targets[sq]) { chooseTarget(sq); return; }
+  if (p * S.human > 0) { S.sel = { kind: 'b', sq: sq }; } else { S.sel = null; }
+  computeTargets(); render();
+});
+$('hand-bot').addEventListener('click', function (e) {
+  if (!canAct()) return;
+  var hp = e.target.closest('.hp'); if (!hp) return;
+  var t = +hp.dataset.t;
+  if (S.sel && S.sel.kind === 'd' && S.sel.t === t) S.sel = null; else S.sel = { kind: 'd', t: t };
+  computeTargets(); render();
+});
+
+function chooseTarget(to) {
+  var tg = S.targets[to];
+  if (tg.pm && tg.nm) {
+    var p = Math.abs(Eng.board[S.sel.sq]);
+    var box = $('dlgBtns');
+    box.innerHTML = '<button id="bPro">' + pieceHTML(S.human * (p + 8), false) + '成る</button><button id="bNo">' + pieceHTML(S.human * p, false) + '成らない</button>';
+    $('ov').classList.add('show');
+    $('bPro').onclick = function () { $('ov').classList.remove('show'); play(tg.pm); };
+    $('bNo').onclick = function () { $('ov').classList.remove('show'); play(tg.nm); };
+  } else play(tg.pm || tg.nm);
+}
+
+/* ---------- 指し手の適用 ---------- */
+function inZone(side, r) { return side === 1 ? r <= 2 : r >= 6; }
+function moveText(m) {
+  var from = m & 127, to = (m >> 7) & 127, promo = (m >> 14) & 1, dt = (m >> 15) & 15;
+  var side = Eng.turn(), mark = side === 1 ? '▲' : '△';
+  var dest = (S.last && S.last.to === to) ? '同　' : FW[9 - (to % 9)] + KR[((to / 9) | 0) + 1];
+  if (from === 81) return mark + dest + NAMES[dt] + '打';
+  var t = Math.abs(Eng.board[from]), suffix = '';
+  if (promo) suffix = '成';
+  else if ((t >= 1 && t <= 7 && t !== 5) && (inZone(side, (from / 9) | 0) || inZone(side, (to / 9) | 0))) suffix = '不成';
+  return mark + dest + NAMES[t] + suffix;
+}
+
+function play(m) {
+  var text = moveText(m), from = m & 127, to = (m >> 7) & 127;
+  Eng.make(m);
+  S.log.push({ m: m, text: text, prevLast: S.last });
+  S.last = { from: from === 81 ? -1 : from, to: to };
+  S.keys.push(Eng.key()); S.chk.push(Eng.inCheck());
+  S.sel = null; S.targets = {};
+  afterMove();
+}
+
+function afterMove() {
+  S.legal = Eng.legalMoves(true);
+  var mover = -Eng.turn();
+  if (S.legal.length === 0) {
+    S.over = true;
+    S.result = (mover === S.human ? 'あなたの勝ちです！' : 'AIの勝ちです。') + '（' + (mover === 1 ? '先手' : '後手') + '、' + S.log.length + '手で詰み）';
+    render(); return;
+  }
+  // 千日手
+  var cur = S.keys[S.keys.length - 1], idxs = [];
+  for (var i = 0; i < S.keys.length; i++) if (S.keys[i] === cur) idxs.push(i);
+  if (idxs.length >= 4) {
+    var first = idxs[idxs.length - 4], last = S.keys.length - 1, allChk = { 1: true, '-1': true };
+    for (var j = first + 1; j <= last; j++) {
+      var mv = (j % 2 === 1) ? 1 : -1;
+      if (!S.chk[j]) allChk[mv] = false;
+    }
+    S.over = true;
+    if (allChk[1] && !allChk[-1]) S.result = '連続王手の千日手：先手の反則負け。' + (S.human === 1 ? 'AIの勝ちです。' : 'あなたの勝ちです！');
+    else if (allChk[-1] && !allChk[1]) S.result = '連続王手の千日手：後手の反則負け。' + (S.human === -1 ? 'AIの勝ちです。' : 'あなたの勝ちです！');
+    else S.result = '千日手（同一局面4回）：引き分けです。';
+    render(); return;
+  }
+  render();
+  if (Eng.turn() !== S.human) requestAI();
+}
+
+/* ---------- AI (Web Worker / フォールバック) ---------- */
+function makeWorker() {
+  try {
+    var src = SRC + '\n;self.onmessage=function(e){self.postMessage(Eng.think(e.data));};';
+    var url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+    return new Worker(url);
+  } catch (err) { return null; }
+}
+function repCounts() {
+  var o = {}; for (var i = 0; i < S.keys.length; i++) o[S.keys[i]] = (o[S.keys[i]] || 0) + 1; return o;
+}
+function requestAI() {
+  S.thinking = true; S.sel = null; S.targets = {};
+  var id = ++S.reqId, t0 = Date.now();
+  var req = { board: Array.prototype.slice.call(Eng.board), hands: Array.prototype.slice.call(Eng.hand),
+              turn: Eng.turn(), level: S.level, rep: repCounts() };
+  render();
+  var done = function (res) {
+    if (id !== S.reqId) return;
+    var wait = Math.max(0, 450 - (Date.now() - t0));
+    setTimeout(function () { if (id === S.reqId) finishAI(res); }, wait);
+  };
+  var fallback = function () {
+    setTimeout(function () {
+      if (id !== S.reqId) return;
+      if (!EngAI) EngAI = loadEngine();
+      done(EngAI.think(req));
+    }, 40);
+  };
+  if (S.workerOK) {
+    if (!S.worker) S.worker = makeWorker();
+    if (!S.worker) { S.workerOK = false; fallback(); return; }
+    var w = S.worker;
+    w.onmessage = function (e) { done(e.data); };
+    w.onerror = function () { S.workerOK = false; try { w.terminate(); } catch (x) {} S.worker = null; if (id === S.reqId && S.thinking) fallback(); };
+    w.postMessage(req);
+  } else fallback();
+}
+function finishAI(res) {
+  S.thinking = false;
+  var m = res && res.move;
+  if (!res || res.none || S.legal.indexOf(m) < 0) m = S.legal[0];
+  S.info = res && res.depth ? ('AI：読み深さ ' + res.depth + ' 手 / ' + (res.nodes / 1000 | 0) + 'k局面') : '';
+  play(m);
+}
+function cancelAI() {
+  S.reqId++; S.thinking = false;
+  if (S.worker) { try { S.worker.terminate(); } catch (e) {} S.worker = null; }
+}
+
+/* ---------- ゲーム制御 ---------- */
+function newGame() {
+  cancelAI();
+  $('ov').classList.remove('show');
+  S.human = +$('selSide').value; S.level = +$('selLevel').value;
+  Eng.setPosition(initialBoard(), [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 1);
+  S.over = false; S.resigned = false; S.sel = null; S.targets = {}; S.last = null; S.log = [];
+  S.keys = [Eng.key()]; S.chk = [false]; S.result = ''; S.info = '';
+  S.legal = Eng.legalMoves(true);
+  render();
+  if (Eng.turn() !== S.human) requestAI();
+}
+function undo() {
+  if (S.thinking || S.log.length === 0) return;
+  var cnt = Eng.turn() === S.human ? 2 : 1;
+  cnt = Math.min(cnt, S.log.length);
+  for (var i = 0; i < cnt; i++) {
+    var e = S.log.pop(); Eng.unmake(e.m); S.keys.pop(); S.chk.pop(); S.last = e.prevLast;
+  }
+  S.over = false; S.resigned = false; S.result = ''; S.sel = null; S.targets = {}; S.info = '';
+  S.legal = Eng.legalMoves(true);
+  render();
+  if (Eng.turn() !== S.human) requestAI();
+}
+function resign() {
+  if (S.over) return;
+  if (!window.confirm('投了しますか？')) return;
+  cancelAI();
+  S.over = true; S.result = '投了しました。AIの勝ちです。'; S.resigned = true;
+  render();
+}
+$('btnNew').onclick = newGame;
+$('btnUndo').onclick = undo;
+$('btnResign').onclick = resign;
+function quit() {
+  cancelAI();
+  $('ov').classList.remove('show');
+  $('endscr').style.display = 'flex';
+  try { window.close(); } catch (e) {}
+}
+$('btnQuit').onclick = quit;
+$('btnAgain').onclick = function () { $('endscr').style.display = 'none'; newGame(); };
+$('selLevel').onchange = function () { S.level = +$('selLevel').value; };
+newGame();
+})();
+</script>
+</body>
+</html>
